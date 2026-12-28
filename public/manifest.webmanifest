@@ -1,0 +1,16 @@
+{
+  "name": "UK Fuel Log · 英國入油記錄",
+  "short_name": "UK Fuel Log",
+  "description": "UK refuelling tracker with before/after dashboard photos, receipt OCR, MPG & pence/mile analytics.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F6F5F1",
+  "theme_color": "#0F4C3A",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
