@@ -9,7 +9,15 @@ import {
 import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const useSameOriginAuth =
+  typeof window !== 'undefined' &&
+  (window.location.hostname.endsWith('.run.app') ||
+    window.location.hostname.endsWith('.cloud.run'));
+
+const app = initializeApp({
+  ...firebaseConfig,
+  authDomain: useSameOriginAuth ? window.location.host : firebaseConfig.authDomain,
+});
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
