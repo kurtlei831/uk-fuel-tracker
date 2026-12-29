@@ -353,7 +353,7 @@ export default function App() {
       <header className="top-header">
         <div className="top-header-inner">
           <div className="brand-mark">
-            <img src="./favicon.svg" alt="" className="brand-logo" />
+            <img src="./icon-192.png" alt="" className="brand-logo" />
             <div>
               <p className="brand-title">{strings.appName}</p>
               <p className="brand-subtitle">{strings.appSubtitle}</p>
