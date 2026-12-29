@@ -1,0 +1,226 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection cars (ID: client-generated carId) -> fields:
+//     ownerId: string (required, immutable, <= 128),
+//     model: string (required, 1..100),
+//     plate: string (required, 1..20),
+//     fuelType: string enum ['E10', 'E5', 'B7', 'PremiumDiesel', 'LPG'] (required),
+//     tankCapacityL: number (optional, 1..300),
+//     notes: string (optional, <= 300),
+//     createdAt: string (required, immutable, 1..40)
+// - Collection fuelEntries (ID: client-generated entryId) -> fields:
+//     ownerId: string (required, immutable, <= 128),
+//     carId: string (required, immutable, must reference caller's car on create, 1..128),
+//     dateTime: string (required, 1..40),
+//     station: string (required, 1..100),
+//     fuelType: string enum ['E10', 'E5', 'B7', 'PremiumDiesel', 'LPG'] (required),
+//     beforeFuelPct: number (required, 0..100),
+//     beforeRangeMiles: number (optional, 0..2000),
+//     odometerMiles: number (optional, 0..2000000),
+//     tripMiles: number (optional, 0..5000),
+//     beforePhotoId: string (optional, 1..128),
+//     pricePerLitrePence: number (optional, 0..1000),
+//     litres: number (optional, 0..500),
+//     totalCostGbp: number (optional, 0..2000),
+//     receiptPhotoId: string (optional, 1..128),
+//     ocrRawText: string (optional, <= 4000),
+//     afterFuelPct: number (required, 0..100),
+//     afterRangeMiles: number (optional, 0..2000),
+//     isFullTank: bool (required),
+//     afterPhotoId: string (optional, 1..128),
+//     notes: string (optional, <= 500),
+//     createdAt: string (required, immutable, 1..40),
+//     updatedAt: string (required, 1..40)
+// - Collection photos (ID: client-generated photoId) -> fields:
+//     ownerId: string (required, immutable, <= 128),
+//     entryId: string (required, immutable, must reference caller's fuelEntry on create, 1..128),
+//     kind: string enum ['before', 'after', 'receipt'] (required, immutable),
+//     dataUrl: string (required, JPEG/PNG data URL, 23..850000),
+//     createdAt: string (required, immutable, 1..40)
+//
+// Access Matrix:
+// - cars: get/list -> owner (resource.data.ownerId == request.auth.uid);
+//     create -> authenticated owner (ownerId == request.auth.uid, schema validated);
+//     update -> owner (mutable: model, plate, fuelType, tankCapacityL, notes; immutable: ownerId, createdAt);
+//     delete -> owner
+// - fuelEntries: get/list -> owner (resource.data.ownerId == request.auth.uid);
+//     create -> authenticated owner (ownerId == request.auth.uid, parent car owned by caller, schema validated);
+//     update -> owner (mutable: refuel fields & updatedAt; immutable: ownerId, carId, createdAt);
+//     delete -> owner
+// - photos: get/list -> owner (resource.data.ownerId == request.auth.uid);
+//     create -> authenticated owner (ownerId == request.auth.uid, parent fuelEntry owned by caller, schema validated);
+//     update -> owner (mutable: dataUrl; immutable: ownerId, entryId, kind, createdAt);
+//     delete -> owner
+// - All other paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isIncomingOwner() {
+      return isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidFuelType(val) {
+      return val is string && val in ['E10', 'E5', 'B7', 'PremiumDiesel', 'LPG'];
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalNonEmptyString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() > 0 && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalNumberRange(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function carBelongsToCaller(carId) {
+      return exists(/databases/$(database)/documents/cars/$(carId))
+        && get(/databases/$(database)/documents/cars/$(carId)).data.ownerId == request.auth.uid;
+    }
+
+    function entryBelongsToCaller(entryId) {
+      return exists(/databases/$(database)/documents/fuelEntries/$(entryId))
+        && get(/databases/$(database)/documents/fuelEntries/$(entryId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidCar(data) {
+      return data.keys().hasAll(['ownerId', 'model', 'plate', 'fuelType', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'model', 'plate', 'fuelType', 'tankCapacityL', 'notes', 'createdAt'])
+        && isValidNonEmptyString(data.ownerId, 128)
+        && isValidNonEmptyString(data.model, 100)
+        && isValidNonEmptyString(data.plate, 20)
+        && isValidFuelType(data.fuelType)
+        && isValidOptionalNumberRange(data, 'tankCapacityL', 1, 300)
+        && isValidOptionalString(data, 'notes', 300)
+        && isValidNonEmptyString(data.createdAt, 40);
+    }
+
+    function isValidFuelEntry(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'carId',
+          'dateTime',
+          'station',
+          'fuelType',
+          'beforeFuelPct',
+          'afterFuelPct',
+          'isFullTank',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'carId',
+          'dateTime',
+          'station',
+          'fuelType',
+          'beforeFuelPct',
+          'beforeRangeMiles',
+          'odometerMiles',
+          'tripMiles',
+          'beforePhotoId',
+          'pricePerLitrePence',
+          'litres',
+          'totalCostGbp',
+          'receiptPhotoId',
+          'ocrRawText',
+          'afterFuelPct',
+          'afterRangeMiles',
+          'isFullTank',
+          'afterPhotoId',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidNonEmptyString(data.ownerId, 128)
+        && isValidNonEmptyString(data.carId, 128)
+        && isValidNonEmptyString(data.dateTime, 40)
+        && isValidNonEmptyString(data.station, 100)
+        && isValidFuelType(data.fuelType)
+        && data.beforeFuelPct is number && data.beforeFuelPct >= 0 && data.beforeFuelPct <= 100
+        && data.afterFuelPct is number && data.afterFuelPct >= 0 && data.afterFuelPct <= 100
+        && data.isFullTank is bool
+        && isValidOptionalNumberRange(data, 'beforeRangeMiles', 0, 2000)
+        && isValidOptionalNumberRange(data, 'afterRangeMiles', 0, 2000)
+        && isValidOptionalNumberRange(data, 'odometerMiles', 0, 2000000)
+        && isValidOptionalNumberRange(data, 'tripMiles', 0, 5000)
+        && isValidOptionalNumberRange(data, 'pricePerLitrePence', 0, 1000)
+        && isValidOptionalNumberRange(data, 'litres', 0, 500)
+        && isValidOptionalNumberRange(data, 'totalCostGbp', 0, 2000)
+        && isValidOptionalNonEmptyString(data, 'beforePhotoId', 128)
+        && isValidOptionalNonEmptyString(data, 'afterPhotoId', 128)
+        && isValidOptionalNonEmptyString(data, 'receiptPhotoId', 128)
+        && isValidOptionalString(data, 'ocrRawText', 4000)
+        && isValidOptionalString(data, 'notes', 500)
+        && isValidNonEmptyString(data.createdAt, 40)
+        && isValidNonEmptyString(data.updatedAt, 40);
+    }
+
+    function isValidFuelPhoto(data) {
+      return data.keys().hasAll(['ownerId', 'entryId', 'kind', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'entryId', 'kind', 'dataUrl', 'createdAt'])
+        && isValidNonEmptyString(data.ownerId, 128)
+        && isValidNonEmptyString(data.entryId, 128)
+        && data.kind is string && data.kind in ['before', 'after', 'receipt']
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 23
+        && data.dataUrl.size() <= 850000
+        && (data.dataUrl[0:23] == 'data:image/jpeg;base64,' || data.dataUrl[0:22] == 'data:image/png;base64,')
+        && isValidNonEmptyString(data.createdAt, 40);
+    }
+
+    match /cars/{carId} {
+      allow get, list: if isDocOwner();
+      allow create: if isIncomingOwner() && isValidCar(request.resource.data);
+      allow update: if isDocOwner()
+        && isValidCar(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isDocOwner();
+    }
+
+    match /fuelEntries/{entryId} {
+      allow get, list: if isDocOwner();
+      allow create: if isIncomingOwner()
+        && isValidFuelEntry(request.resource.data)
+        && carBelongsToCaller(request.resource.data.carId);
+      allow update: if isDocOwner()
+        && isValidFuelEntry(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'carId', 'createdAt']);
+      allow delete: if isDocOwner();
+    }
+
+    match /photos/{photoId} {
+      allow get, list: if isDocOwner();
+      allow create: if isIncomingOwner()
+        && isValidFuelPhoto(request.resource.data)
+        && entryBelongsToCaller(request.resource.data.entryId);
+      allow update: if isDocOwner()
+        && isValidFuelPhoto(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'entryId', 'kind', 'createdAt']);
+      allow delete: if isDocOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

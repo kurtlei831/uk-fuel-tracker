@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "alpine-discipline-d71nt",
+    "production": "alpine-discipline-d71nt"
+  }
+}

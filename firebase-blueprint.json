@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "CarProfile": {
+      "title": "Car Profile",
+      "description": "A UK vehicle profile owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "model": {
+          "type": "string",
+          "description": "Vehicle make and model",
+          "maxLength": 100
+        },
+        "plate": {
+          "type": "string",
+          "description": "UK registration plate",
+          "maxLength": 20
+        },
+        "fuelType": {
+          "type": "string",
+          "description": "Fuel grade (E10, E5, B7, PremiumDiesel, LPG)",
+          "enum": ["E10", "E5", "B7", "PremiumDiesel", "LPG"]
+        },
+        "tankCapacityL": {
+          "type": "number",
+          "description": "Optional fuel tank capacity in litres"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional vehicle notes",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "model", "plate", "fuelType", "createdAt"]
+    },
+    "FuelEntry": {
+      "title": "Fuel Entry",
+      "description": "A single UK refuelling record with before/after dashboard readings and receipt OCR values.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "carId": {
+          "type": "string",
+          "description": "ID of the associated CarProfile document",
+          "maxLength": 128
+        },
+        "dateTime": {
+          "type": "string",
+          "description": "Refuel date and time string",
+          "maxLength": 40
+        },
+        "station": {
+          "type": "string",
+          "description": "UK petrol station name",
+          "maxLength": 100
+        },
+        "fuelType": {
+          "type": "string",
+          "description": "Fuel grade used for this fill-up",
+          "enum": ["E10", "E5", "B7", "PremiumDiesel", "LPG"]
+        },
+        "beforeFuelPct": {
+          "type": "number",
+          "description": "Fuel gauge percentage before refuelling (0-100)"
+        },
+        "beforeRangeMiles": {
+          "type": "number",
+          "description": "Optional remaining range in miles before refuelling"
+        },
+        "odometerMiles": {
+          "type": "number",
+          "description": "Optional odometer reading in miles"
+        },
+        "tripMiles": {
+          "type": "number",
+          "description": "Optional trip distance in miles since last fill-up"
+        },
+        "beforePhotoId": {
+          "type": "string",
+          "description": "Optional Photo document ID for before dashboard",
+          "maxLength": 128
+        },
+        "pricePerLitrePence": {
+          "type": "number",
+          "description": "Pump price in pence per litre"
+        },
+        "litres": {
+          "type": "number",
+          "description": "Volume filled in litres"
+        },
+        "totalCostGbp": {
+          "type": "number",
+          "description": "Total amount paid in GBP"
+        },
+        "receiptPhotoId": {
+          "type": "string",
+          "description": "Optional Photo document ID for petrol receipt",
+          "maxLength": 128
+        },
+        "ocrRawText": {
+          "type": "string",
+          "description": "Optional raw OCR text extracted from receipt",
+          "maxLength": 4000
+        },
+        "afterFuelPct": {
+          "type": "number",
+          "description": "Fuel gauge percentage after refuelling (0-100)"
+        },
+        "afterRangeMiles": {
+          "type": "number",
+          "description": "Optional displayed range in miles after refuelling"
+        },
+        "isFullTank": {
+          "type": "boolean",
+          "description": "Whether the tank was filled to full"
+        },
+        "afterPhotoId": {
+          "type": "string",
+          "description": "Optional Photo document ID for after dashboard",
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional refuel notes",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "carId",
+        "dateTime",
+        "station",
+        "fuelType",
+        "beforeFuelPct",
+        "afterFuelPct",
+        "isFullTank",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FuelPhoto": {
+      "title": "Fuel Photo",
+      "description": "Compressed dashboard or receipt photo synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "entryId": {
+          "type": "string",
+          "description": "ID of the FuelEntry this photo belongs to",
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "description": "Photo category",
+          "enum": ["before", "after", "receipt"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Compressed JPEG data URL (under 800KB)",
+          "maxLength": 850000
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "entryId", "kind", "dataUrl", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/cars/{carId}": {
+      "schema": "CarProfile",
+      "description": "User-owned UK vehicle profiles"
+    },
+    "/fuelEntries/{entryId}": {
+      "schema": "FuelEntry",
+      "description": "User-owned refuelling entries with OCR and MPG inputs"
+    },
+    "/photos/{photoId}": {
+      "schema": "FuelPhoto",
+      "description": "User-owned compressed dashboard and receipt photos"
+    }
+  }
+}

@@ -1,11 +1,11 @@
 /**
  * Compresses a captured camera image / uploaded file into a clean JPEG data URL
- * so dashboard gauges and petrol receipts stay crisp while using minimal IndexedDB space.
+ * sized safely for multi-device cloud sync while keeping dashboard gauges and UK receipts sharp.
  */
 export async function compressImageFile(
   file: File,
-  maxDimension = 1400,
-  quality = 0.8
+  maxDimension = 1080,
+  quality = 0.74
 ): Promise<string> {
   const dataUrl = await readFileAsDataUrl(file);
   const img = await loadImage(dataUrl);
@@ -34,7 +34,22 @@ export async function compressImageFile(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
-  return canvas.toDataURL('image/jpeg', quality);
+  let out = canvas.toDataURL('image/jpeg', quality);
+  // Guarantee size safely under document sync ceiling (700KB target)
+  if (out.length > 700_000) {
+    out = canvas.toDataURL('image/jpeg', 0.54);
+  }
+  if (out.length > 750_000) {
+    const smallCanvas = document.createElement('canvas');
+    smallCanvas.width = Math.round(targetW * 0.72);
+    smallCanvas.height = Math.round(targetH * 0.72);
+    const sctx = smallCanvas.getContext('2d');
+    if (sctx) {
+      sctx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+      out = smallCanvas.toDataURL('image/jpeg', 0.55);
+    }
+  }
+  return out;
 }
 
 export function readFileAsDataUrl(file: File): Promise<string> {
@@ -80,7 +95,6 @@ export async function preprocessImageForOcr(dataUrl: string): Promise<string> {
   const imageData = ctx.getImageData(0, 0, w, h);
   const d = imageData.data;
 
-  // Grayscale + gentle contrast stretch to darken faded thermal ink without destroying thin decimals
   const contrast = 1.45;
   const intercept = 128 * (1 - contrast);
 
